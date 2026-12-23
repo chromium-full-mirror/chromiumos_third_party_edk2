@@ -55,7 +55,6 @@ CbTimestampReadyToBoot (
   CbTimestampEndBootTimeout ();
 }
 
-
 /**
   Log Memory Type Information bins that overflowed the PCD quotas.
 **/
@@ -115,6 +114,32 @@ LogMemoryTypeInformationOverflow (
 }
 
 /**
+  Drop the unused MemoryTypeInformation variable.
+
+  Payload entry always rebuilds the Memory Type Information HOB from the PCD
+  quotas, so a BDS auto-tune write cannot take effect on the next boot.
+**/
+STATIC
+VOID
+ClearMemoryTypeInformationVariable (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+
+  Status = gRT->SetVariable (
+                  EFI_MEMORY_TYPE_INFORMATION_VARIABLE_NAME,
+                  &gEfiMemoryTypeInformationGuid,
+                  0,
+                  0,
+                  NULL
+                  );
+  if (!EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_INFO, "Cleared unused MemoryTypeInformation variable\n"));
+  }
+}
+
+/**
   ExitBootServices callback: mark the end of firmware boot services.
 **/
 STATIC
@@ -126,6 +151,7 @@ CbTimestampExitBootServices (
   )
 {
   LogMemoryTypeInformationOverflow ();
+  ClearMemoryTypeInformationVariable ();
   CbTimestampAdd (CB_TIMESTAMP_EDK2_EXIT_BOOT);
 }
 
@@ -554,6 +580,7 @@ PlatformBootManagerBeforeConsole (
   BOOLEAN                       ConsoleInitialized;
 
   CbTimestampAdd (CB_TIMESTAMP_EDK2_BDS_START);
+  ClearMemoryTypeInformationVariable ();
   if (mReadyToBootEvent == NULL) {
     EfiCreateEventReadyToBootEx (
       TPL_CALLBACK,
