@@ -1207,3 +1207,122 @@ ParseTpmFifoInfo (
     ));
   return RETURN_SUCCESS;
 }
+
+/**
+  Count coreboot records with the given tag.
+
+  @param  Tag  The tag id to count.
+
+  @return      Number of matching records.
+**/
+STATIC
+UINTN
+CountCbTag (
+  IN UINT32  Tag
+  )
+{
+  struct cb_header  *Header;
+  struct cb_record  *Record;
+  UINT8             *TmpPtr;
+  UINTN             Idx;
+  UINTN             Count;
+
+  Header = (struct cb_header *)GetParameterBase ();
+  if (Header == NULL) {
+    return 0;
+  }
+
+  Count  = 0;
+  TmpPtr = (UINT8 *)Header + Header->header_bytes;
+  for (Idx = 0; Idx < Header->table_entries; Idx++) {
+    Record = (struct cb_record *)TmpPtr;
+    if (Record->tag == Tag) {
+      Count++;
+    }
+
+    TmpPtr += Record->size;
+  }
+
+  return Count;
+}
+
+/**
+  Find the optional PCI resource assignment table.
+
+  @param  Hob                    Parsed table header, if found.
+  @param  Roots                  Pointer to the root array inside the table.
+  @param  Functions              Pointer to the function array inside the table.
+
+  @retval RETURN_SUCCESS            The record was found and is well formed.
+  @retval RETURN_INVALID_PARAMETER  An output pointer is NULL.
+  @retval RETURN_NOT_FOUND          The record is absent.
+  @retval RETURN_UNSUPPORTED        The record is malformed or duplicated.
+**/
+RETURN_STATUS
+EFIAPI
+ParsePciResourceHandoff (
+  OUT PCI_RESOURCE_HANDOFF_HOB  *Hob,
+  OUT struct cb_pci_root        **Roots,
+  OUT struct cb_pci_function    **Functions
+  )
+{
+  struct cb_pci_resource_handoff  *Record;
+  UINTN                           Expected;
+  UINT8                           *Cursor;
+
+  if ((Hob == NULL) || (Roots == NULL) || (Functions == NULL)) {
+    return RETURN_INVALID_PARAMETER;
+  }
+
+  *Roots     = NULL;
+  *Functions = NULL;
+
+  if (CountCbTag (CB_TAG_PCI_RESOURCE_HANDOFF) > 1) {
+    DEBUG ((DEBUG_ERROR, "Duplicate PCI resource handoff records in coreboot table\n"));
+    return RETURN_UNSUPPORTED;
+  }
+
+  Record = FindCbTag (CB_TAG_PCI_RESOURCE_HANDOFF);
+  if (Record == NULL) {
+    return RETURN_NOT_FOUND;
+  }
+
+  if ((Record->size < sizeof (*Record)) ||
+      (Record->revision != CB_PCI_RESOURCE_HANDOFF_REVISION))
+  {
+    DEBUG ((DEBUG_ERROR, "Malformed PCI resource handoff record\n"));
+    return RETURN_UNSUPPORTED;
+  }
+
+  Expected = sizeof (*Record);
+  if ((Record->root_count > ((MAX_UINT32 - Expected) / sizeof (struct cb_pci_root))) ||
+      (Record->function_count > ((MAX_UINT32 - Expected -
+                                  (Record->root_count * sizeof (struct cb_pci_root))) /
+                                 sizeof (struct cb_pci_function))))
+  {
+    DEBUG ((DEBUG_ERROR, "PCI resource handoff record counts overflow\n"));
+    return RETURN_UNSUPPORTED;
+  }
+
+  Expected += (Record->root_count * sizeof (struct cb_pci_root)) +
+              (Record->function_count * sizeof (struct cb_pci_function));
+  if (Record->size < Expected) {
+    DEBUG ((DEBUG_ERROR, "PCI resource handoff record is truncated\n"));
+    return RETURN_UNSUPPORTED;
+  }
+
+  Cursor         = (UINT8 *)Record + sizeof (*Record);
+  *Roots         = (struct cb_pci_root *)Cursor;
+  *Functions     = (struct cb_pci_function *)(Cursor + (Record->root_count * sizeof (struct cb_pci_root)));
+  Hob->Revision  = Record->revision;
+  Hob->RootCount = Record->root_count;
+  Hob->FunctionCount = Record->function_count;
+  Hob->Reserved  = 0;
+  DEBUG ((
+    DEBUG_INFO,
+    "PCI resource handoff: %u roots, %u functions\n",
+    Hob->RootCount,
+    Hob->FunctionCount
+    ));
+  return RETURN_SUCCESS;
+}
