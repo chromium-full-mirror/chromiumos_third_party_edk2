@@ -11,11 +11,18 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
 #include "PlatformConsole.h"
 #include <Protocol/FirmwareVolume2.h>
 #include <Library/CbTimestampLib.h>
+#include <Guid/MemoryTypeInformation.h>
 
 STATIC BOOLEAN    mBootTimeoutStarted     = FALSE;
 STATIC BOOLEAN    mBootTimeoutEnded       = FALSE;
 STATIC EFI_EVENT  mReadyToBootEvent       = NULL;
 STATIC EFI_EVENT  mExitBootServicesEvent  = NULL;
+
+STATIC
+VOID
+LogMemoryTypeInformationOverflow (
+  VOID
+  );
 
 /**
   Stamp boot timeout end if the timeout started and has not already ended.
@@ -43,8 +50,68 @@ CbTimestampReadyToBoot (
   IN VOID       *Context
   )
 {
+  LogMemoryTypeInformationOverflow ();
   CbTimestampAdd (CB_TIMESTAMP_EDK2_READY_TO_BOOT);
   CbTimestampEndBootTimeout ();
+}
+
+
+/**
+  Log Memory Type Information bins that overflowed the PCD quotas.
+**/
+STATIC
+VOID
+LogMemoryTypeInformationOverflow (
+  VOID
+  )
+{
+  EFI_STATUS                   Status;
+  EFI_MEMORY_TYPE_INFORMATION  *Current;
+  EFI_MEMORY_TYPE_INFORMATION  *Previous;
+  EFI_HOB_GUID_TYPE            *GuidHob;
+  UINTN                        Index;
+  UINTN                        Index1;
+
+  Status = EfiGetSystemConfigurationTable (
+             &gEfiMemoryTypeInformationGuid,
+             (VOID **)&Current
+             );
+  if (EFI_ERROR (Status) || (Current == NULL)) {
+    return;
+  }
+
+  GuidHob = GetFirstGuidHob (&gEfiMemoryTypeInformationGuid);
+  if (GuidHob == NULL) {
+    return;
+  }
+
+  Previous = GET_GUID_HOB_DATA (GuidHob);
+  for (Index = 0; Previous[Index].Type != EfiMaxMemoryType; Index++) {
+    for (Index1 = 0; Current[Index1].Type != EfiMaxMemoryType; Index1++) {
+      if (Previous[Index].Type == Current[Index1].Type) {
+        break;
+      }
+    }
+
+    if (Current[Index1].Type == EfiMaxMemoryType) {
+      continue;
+    }
+
+    //
+    // DXE records the current page count in the configuration table only
+    // after a bin overflow. A zero count means the allocation stayed inside
+    // the PCD quota.
+    //
+    if (Current[Index1].NumberOfPages > Previous[Index].NumberOfPages) {
+      DEBUG ((
+        DEBUG_ERROR,
+        "Memory Type Information overflow: type 0x%x requested 0x%x pages, bin size 0x%x pages\n",
+        Previous[Index].Type,
+        Current[Index1].NumberOfPages,
+        Previous[Index].NumberOfPages
+        ));
+    }
+  }
 }
 
 /**
@@ -58,6 +125,7 @@ CbTimestampExitBootServices (
   IN VOID       *Context
   )
 {
+  LogMemoryTypeInformationOverflow ();
   CbTimestampAdd (CB_TIMESTAMP_EDK2_EXIT_BOOT);
 }
 
