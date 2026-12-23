@@ -112,3 +112,4 @@
   gEfiMdeModulePkgTokenSpaceGuid.PcdImageProtectionPolicy       ## SOMETIMES_CONSUMES
 
   gEfiMdeModulePkgTokenSpaceGuid.PcdSerialClockRate             ## PRODUCES
+  gUefiPayloadPkgTokenSpaceGuid.PcdPciResourceHandoff           ## CONSUMES

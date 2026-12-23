@@ -642,7 +642,17 @@ BuildHobFromBl (
       PciHandoff.FunctionCount * sizeof (*PciFunctions)
       );
   } else if (Status != RETURN_NOT_FOUND) {
+    if (PcdGetBool (PcdPciResourceHandoff)) {
+      DEBUG ((DEBUG_ERROR, "FATAL: malformed PCI resource handoff, Status = %r\n", Status));
+      ASSERT (FALSE);
+      CpuDeadLoop ();
+    }
+
     DEBUG ((DEBUG_ERROR, "Ignoring malformed PCI resource handoff, Status = %r\n", Status));
+  } else if (PcdGetBool (PcdPciResourceHandoff)) {
+    DEBUG ((DEBUG_ERROR, "FATAL: PCI_RESOURCE_HANDOFF requires a 0x004d table\n"));
+    ASSERT (FALSE);
+    CpuDeadLoop ();
   }
 
   //
